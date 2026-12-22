@@ -115,6 +115,42 @@ export function normalizeLicense(raw) {
   return null; // unknown
 }
 
+// Only exact, unambiguous PyPI labels. In particular, "BSD" has no clause count.
+const PYPI_CLASSIFIERS = new Map([
+  ["License :: OSI Approved :: MIT License", "MIT"],
+  ["License :: OSI Approved :: MIT No Attribution License (MIT-0)", "MIT-0"],
+  ["License :: OSI Approved :: ISC License (ISCL)", "ISC"],
+  ["License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)", "MPL-2.0"],
+]);
+
+export function pyPILicense(info) {
+  // Only known single identifiers reach the matrix; don't collapse expressions.
+  const expression = typeof info.license_expression === "string" ? info.license_expression.trim() : "";
+  const legacy = typeof info.license === "string" ? info.license.trim() : "";
+  const value = (expression || legacy).toLowerCase();
+  if (expression || (value && value !== "unknown")) {
+    // Match exact identifiers, not generic names like "GPL" or "unlicensed".
+    for (const set of [PERMISSIVE, FILE_COPYLEFT, STRONG_COPYLEFT, NON_OSI]) {
+      for (const id of set) {
+        if (id.toLowerCase() === value) return id;
+      }
+    }
+    if (expression) return null;
+    const aliases = new Map([
+      ["mit license", "MIT"], ["mit licence", "MIT"],
+      ["apache 2.0", "Apache-2.0"], ["apache license 2.0", "Apache-2.0"],
+      ["apache license, version 2.0", "Apache-2.0"],
+      ["bsd 2-clause", "BSD-2-Clause"], ["bsd 3-clause", "BSD-3-Clause"],
+      ["mozilla public license 2.0", "MPL-2.0"],
+    ]);
+    return aliases.get(value) || null;
+  }
+  const licenses = Array.isArray(info.classifiers)
+    ? info.classifiers.filter((c) => typeof c === "string" && c.startsWith("License :: "))
+    : [];
+  return licenses.length === 1 ? PYPI_CLASSIFIERS.get(licenses[0]) || null : null;
+}
+
 /**
  * Check if a dependency license is compatible with an MIT project.
  *

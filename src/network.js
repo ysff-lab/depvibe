@@ -1,12 +1,14 @@
 /**
  * Network layer for depvibe.
  *
- * Fetches package metadata from npm and GitHub.
+ * Fetches package metadata from npm, GitHub or PyPI.
  * Uses Node 18+ built-in fetch. No dependencies.
  *
  * Rate limits: GitHub 60 req/hr unauthenticated, 5000/hr with token.
  * Token: set GITHUB_TOKEN env var.
  */
+
+import { pyPILicense } from "./license.js";
 
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null;
 
@@ -38,6 +40,28 @@ export async function fetchNpm(pkg) {
     time: data.time?.modified || null,
     dependencies: info.dependencies || {},
   };
+}
+
+// https://packaging.python.org/en/latest/specifications/name-normalization/
+export function normalizePyPIName(pkg) {
+  if (typeof pkg !== "string" || !/^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/i.test(pkg)) return null;
+  return pkg.toLowerCase().replace(/[-_.]+/g, "-");
+}
+
+/** Fetch only the public project metadata, never distributions or linked repositories. */
+export async function fetchPyPI(pkg) {
+  const name = normalizePyPIName(pkg);
+  if (!name) throw new Error("Invalid PyPI project name");
+  const res = await fetch(`https://pypi.org/pypi/${name}/json`, {
+    signal: AbortSignal.timeout(10000),
+    redirect: "error",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${name}`);
+  const { info } = await res.json();
+  if (normalizePyPIName(info?.name) !== name) throw new Error(`Invalid metadata for ${name}`);
+  const version = typeof info.version === "string" && /^[\w.!+-]{1,128}$/.test(info.version)
+    ? info.version : null;
+  return { name: info.name, version, license: pyPILicense(info) };
 }
 
 /**

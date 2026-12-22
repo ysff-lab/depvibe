@@ -81,7 +81,8 @@ export function formatReport(data) {
   const conditional = data.license?.verdict === "conditional";
 
   let overall;
-  if (licenseOk && healthOk) overall = colorize("DEPEND. Safe to use.", GREEN, useColor);
+  if (data.pypi) overall = "License metadata only. Verify the distribution's license before use.";
+  else if (licenseOk && healthOk) overall = colorize("DEPEND. Safe to use.", GREEN, useColor);
   else if (conditional && healthOk) overall = colorize("DEPEND WITH CAUTION. License is conditional.", YELLOW, useColor);
   else if (!licenseOk && healthOk) overall = colorize("DO NOT DEPEND. License incompatible.", RED, useColor);
   else if (licenseOk && !healthOk) overall = colorize("DEPEND WITH CAUTION. Project health is poor.", YELLOW, useColor);

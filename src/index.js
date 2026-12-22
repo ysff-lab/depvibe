@@ -5,14 +5,14 @@
  * Zero runtime dependencies.
  */
 
-import { checkLicense } from "./license.js";
+import { checkLicense, pyPILicense } from "./license.js";
 import { healthVerdict, computeMedianResponse } from "./health.js";
-import { networkCheck } from "./network.js";
+import { fetchPyPI, networkCheck } from "./network.js";
 import { formatReport, formatJson } from "./report.js";
 
 export { checkLicense, normalizeLicense } from "./license.js";
 export { healthVerdict, aliveVerdict, responsiveVerdict, computeMedianResponse, median, daysSince } from "./health.js";
-export { networkCheck, parseGitHubRepo, fetchNpm, fetchGitHub } from "./network.js";
+export { networkCheck, parseGitHubRepo, fetchNpm, fetchGitHub, fetchPyPI } from "./network.js";
 export { formatReport, formatJson } from "./report.js";
 
 /**
@@ -20,6 +20,7 @@ export { formatReport, formatJson } from "./report.js";
  *
  * @param {object} opts
  * @param {string} [opts.pkg] - package name or "owner/repo"
+ * @param {boolean} [opts.pypi=false] - use PyPI metadata instead of npm and GitHub
  * @param {string} [opts.license] - license string (offline mode)
  * @param {object} [opts.healthData] - health data object (offline mode)
  * @param {string} [opts.projectLicense="MIT"] - consuming project's license
@@ -29,6 +30,7 @@ export { formatReport, formatJson } from "./report.js";
 export async function runCheck(opts = {}) {
   const {
     pkg,
+    pypi = false,
     license: licenseStr,
     healthData,
     projectLicense = "MIT",
@@ -36,6 +38,7 @@ export async function runCheck(opts = {}) {
   } = opts;
 
   const data = {
+    ...(pypi && { pypi: true }),
     name: pkg || "unknown",
     version: null,
     license: null,
@@ -46,7 +49,7 @@ export async function runCheck(opts = {}) {
 
   // Offline license check
   if (licenseStr) {
-    data.license = checkLicense(licenseStr, projectLicense);
+    data.license = checkLicense(pypi ? pyPILicense({ license: licenseStr }) : licenseStr, projectLicense);
   }
 
   // Offline health check
@@ -54,8 +57,17 @@ export async function runCheck(opts = {}) {
     data.health = healthVerdict(healthData);
   }
 
-  // Network layer
-  if (network && pkg) {
+  // PyPI is opt-in: a project name can exist in both registries.
+  if (network && pkg && pypi) {
+    try {
+      const info = await fetchPyPI(pkg);
+      data.name = info.name;
+      data.version = info.version;
+      if (!data.license) data.license = checkLicense(info.license, projectLicense);
+    } catch (e) {
+      data.errors.push(`PyPI: ${e.message}`);
+    }
+  } else if (network && pkg) {
     try {
       const net = await networkCheck(pkg);
 
@@ -98,8 +110,8 @@ export async function runCheck(opts = {}) {
     data.license = checkLicense(null, projectLicense);
   }
 
-  // If no health data at all
-  if (!data.health) {
+  // PyPI doesn't supply GitHub health signals. Only assess explicit --data.
+  if (!data.health && !pypi) {
     data.health = healthVerdict(null);
   }
 
@@ -110,6 +122,7 @@ export async function runCheck(opts = {}) {
  * Determine exit code: 0 = ok, 1 = fail.
  */
 export function shouldFail(data) {
+  if (data.pypi && data.license?.verdict === "unknown") return true;
   if (data.license?.verdict === "incompatible") return true;
   if (data.health?.overall === "unhealthy") return true;
   return false;
