@@ -47,6 +47,25 @@ depvibe check --license MIT --data health.json  # offline mode
 depvibe check <pkg> --offline        # skip network
 ```
 
+### PyPI license metadata
+
+```sh
+depvibe check requests --pypi --json
+```
+
+Use `--pypi` (or `runCheck({ pkg: "requests", pypi: true })`) for a Python
+project name, not a version specifier. Without the flag, names still use npm.
+This reads the [public PyPI JSON metadata](https://docs.pypi.org/api/json/)
+only, not distributions or GitHub. It prefers `license_expression`, then exact
+legacy license names, then a single recognized license classifier. Compound
+expressions and ambiguous labels need manual review. Published metadata
+isn't legal confirmation of the license of a particular distribution.
+
+Health is unassessed (`null`) unless you supply `--data`. In PyPI mode
+`--fail` also exits 1 for an unknown license, including lookup failures.
+A supported SPDX identifier passed with `--license` overrides the lookup result.
+`--offline` skips the request.
+
 ### Offline mode
 
 Pass a license string and/or a health JSON file. No network needed. Useful in CI or air-gapped environments.

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { runCheck, shouldFail } from "../src/index.js";
+import { normalizePyPIName } from "../src/network.js";
 import { formatReport, formatJson } from "../src/report.js";
 
 const args = process.argv.slice(2);
@@ -15,8 +16,9 @@ Usage:
   depvibe --help                             show this help
 
 Options:
+  --pypi              use PyPI project metadata instead of npm + GitHub
   --json              machine-readable JSON output
-  --fail              exit 1 if incompatible or unhealthy
+  --fail              exit 1 if incompatible, unhealthy or unknown PyPI license
   --license <id>      dependency license (offline mode, default: MIT)
   --project <id>      your project license (default: MIT)
   --data <file>       path to health JSON file (offline mode)
@@ -38,6 +40,7 @@ Environment:
 
 let command = null;
 let pkg = null;
+let pypi = false;
 let json = false;
 let fail = false;
 let depLicense = null;
@@ -48,6 +51,7 @@ let offline = false;
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === "check") command = "check";
+  else if (a === "--pypi") pypi = true;
   else if (a === "--help" || a === "-h") help();
   else if (a === "--json") json = true;
   else if (a === "--fail") fail = true;
@@ -61,6 +65,10 @@ for (let i = 0; i < args.length; i++) {
 }
 
 if (!command && args.length === 0) help();
+if (pypi && !normalizePyPIName(pkg)) {
+  console.error("Error: --pypi requires a valid PyPI project name.");
+  process.exit(2);
+}
 if (command === "check" && !pkg && !dataFile && !depLicense) {
   console.error("Error: provide a package name or --data/--license.");
   process.exit(2);
@@ -79,6 +87,7 @@ if (dataFile) {
 }
 
 const opts = {
+  pypi,
   pkg: pkg || null,
   license: depLicense || null,
   healthData,
